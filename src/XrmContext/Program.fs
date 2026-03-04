@@ -1,27 +1,25 @@
-﻿open System
-open Microsoft.Xrm.Sdk.Client
+open System
 open DG.XrmContext
 open Utility
 open CommandLineHelper
-open Microsoft.IdentityModel.Clients.ActiveDirectory
 
-let getXrmAuth parsedArgs = 
-  let ap = 
-    getArg parsedArgs "ap" (fun ap ->
-      Enum.Parse(typeof<AuthenticationProviderType>, ap) 
-        :?> AuthenticationProviderType)
+let getXrmAuth parsedArgs =
+  let ap =
+    getArg parsedArgs "ap" (fun ap -> Int32.Parse(ap))
+
   let method =
     getArg parsedArgs "method" (fun method ->
       match method with
       | "OAuth" -> ConnectionType.OAuth
       | "ClientSecret" -> ConnectionType.ClientSecret
       | "ConnectionString" -> ConnectionType.ConnectionString
-      | _ -> ConnectionType.Proxy 
+      | "DeviceCode" -> ConnectionType.DeviceCode
+      | _ -> ConnectionType.Proxy
     )
 
-  let prompt = 
-    getArg parsedArgs "prompt" (fun prompt -> 
-    match prompt with 
+  let prompt =
+    getArg parsedArgs "prompt" (fun prompt ->
+    match prompt with
     | "Always" -> PromptBehavior.Always
     | "Never" -> PromptBehavior.Never
     | "Auto" -> PromptBehavior.Auto
@@ -39,8 +37,9 @@ let getXrmAuth parsedArgs =
     returnUrl = Map.tryFind "mfaReturnUrl" parsedArgs
     clientSecret = Map.tryFind "mfaClientSecret" parsedArgs
     connectionString = Map.tryFind "connectionString" parsedArgs
-    ap = ap 
+    ap = ap
     prompt = prompt
+    tenantId = Map.tryFind "tenantId" parsedArgs
   }
 
 let getRetrieveSettings parsedArgs =
@@ -52,17 +51,17 @@ let getRetrieveSettings parsedArgs =
   }
 
 let getGenerationSettings parsedArgs =
-  
-  let labelMapping = getListArg parsedArgs "labelMappings" (fun definition -> 
+
+  let labelMapping = getListArg parsedArgs "labelMappings" (fun definition ->
     let nameSplit = definition.IndexOf(":")
     if nameSplit < 0 then failwithf "Missing name specification in label Mapping list at: '%s'" definition
-    
+
     let label = definition.Substring(0, nameSplit)
     let value = definition.Substring(nameSplit + 1)
 
     label, value)
 
-  let intersections = getListArg parsedArgs "intersect" (fun definition -> 
+  let intersections = getListArg parsedArgs "intersect" (fun definition ->
     let nameSplit = definition.IndexOf(":")
     if nameSplit < 0 then failwithf "Missing name specification in intersect list at: '%s'" definition
 
@@ -93,7 +92,7 @@ let getGenerationSettings parsedArgs =
 
 /// Load metadata from local file and generate
 let loadGen parsedArgs =
-  let filename = 
+  let filename =
     match Map.tryFind "load" parsedArgs with
     | Some p -> p
     | None -> failwithf "No load argument found"
@@ -104,21 +103,21 @@ let loadGen parsedArgs =
 
 /// Save metadata to file
 let dataSave parsedArgs =
-  let filename = 
+  let filename =
     match Map.tryFind "save" parsedArgs with
     | Some p -> p
     | None -> failwithf "No load argument found"
 
   XrmContext.SaveMetadataToFile(
-      getXrmAuth parsedArgs, 
+      getXrmAuth parsedArgs,
       getRetrieveSettings parsedArgs,
       filename)
 
 // Regular connect to CRM and generate
 let connectGen parsedArgs =
   XrmContext.GenerateFromCrm(
-    getXrmAuth parsedArgs, 
-    getRetrieveSettings parsedArgs, 
+    getXrmAuth parsedArgs,
+    getRetrieveSettings parsedArgs,
     getGenerationSettings parsedArgs)
 
 
@@ -127,7 +126,7 @@ let executeWithArgs argv =
   let parsedArgs = parseArgs argv Args.argMap
 
   match parsedArgs |> Map.tryPick (fun k v -> Args.flagArgMap.TryFind k) with
-  | Some flagArg when flagArg = Args.genConfigFlag -> 
+  | Some flagArg when flagArg = Args.genConfigFlag ->
     Args.genConfig()
 
   | Some flagArg when flagArg = Args.loadFlag ->
@@ -136,18 +135,18 @@ let executeWithArgs argv =
   | Some flagArg when flagArg = Args.saveFlag ->
     parsedArgs |> checkArgs Args.connectionArgs |> dataSave
 
-  | _ -> 
+  | _ ->
     parsedArgs |> checkArgs Args.fullArgList |> connectGen
 
 
 // Main method
 [<EntryPoint>]
-let main argv = 
+let main argv =
   #if DEBUG
   executeWithArgs (List.ofArray argv)
   0
   #else
-  try 
+  try
     showDescription()
     if argv.Length > 0 && Args.helpArgs.Contains argv.[0] then showUsage()
     else executeWithArgs (List.ofArray argv)

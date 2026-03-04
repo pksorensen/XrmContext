@@ -23,7 +23,8 @@ type XrmContext private () =
         returnUrl = mfaReturnUrl
         clientSecret = mfaClientSecret
         connectionString = connectionString
-        prompt = prompt}
+        prompt = prompt
+        tenantId = None}
     
     let rSettings = 
       { XcRetrievalSettings.entities = entities

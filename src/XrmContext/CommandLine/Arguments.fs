@@ -1,13 +1,13 @@
-﻿namespace DG.XrmContext
+namespace DG.XrmContext
 
 open DG.XrmContext
-open System.Configuration
+open System.IO
 
-type ArgInfo = 
+type ArgInfo =
   { command: string
     altCommands: string list
     description: string
-    required: bool 
+    required: bool
   }
 
 type Args private () =
@@ -108,7 +108,7 @@ type Args private () =
       altCommands=[]
       description="Azure Application Id"
       required=false }
-    
+
     { command="mfaReturnUrl"
       altCommands=[]
       description="Return URL defined for the Azure Application"
@@ -129,22 +129,26 @@ type Args private () =
         description="When should the authentication prompt be shown to the user (Auto (default), Always, RefreshSession, Never, SelectAccount)"
         required=false
     }
+    { command="tenantId"
+      altCommands=["tid"]
+      description="Azure AD Tenant ID for device code flow authentication"
+      required=false }
   ]
 
   (** Special arguments, which make the program act differently than normal *)
-  static member saveFlag = 
+  static member saveFlag =
     { command="save"
       altCommands=[]
       description="Flag to indicate to retrieve the metadata and store it in a file."
       required=false }
 
-  static member loadFlag = 
+  static member loadFlag =
     { command="load"
       altCommands=[]
       description="Flag to indicate to load the metadata from a local file instead of contacting CRM."
       required=false }
 
-  static member genConfigFlag = 
+  static member genConfigFlag =
     { command="genconfig"
       altCommands=["gc"]
       description="Flag to indicate that a dummy configuration file should be generated."
@@ -154,9 +158,9 @@ type Args private () =
     Args.saveFlag
     Args.loadFlag
     Args.genConfigFlag
-  ] 
+  ]
 
-  static member useConfig = 
+  static member useConfig =
     { command="useconfig"
       altCommands=["uc"]
       description="Flag to indicate that it should use the given configuration along with command-line arguments."
@@ -167,12 +171,12 @@ type Args private () =
 
   static member useConfigSet = Args.useConfig.command :: Args.useConfig.altCommands |> Set.ofList
 
-  static member makeArgMap argList = 
+  static member makeArgMap argList =
     argList
-    |> Seq.fold (fun acc argInfo -> 
-        argInfo.command :: argInfo.altCommands 
-        |> List.fold (fun innerAcc arg -> 
-          (arg.ToLower(), argInfo) :: innerAcc) acc) 
+    |> Seq.fold (fun acc argInfo ->
+        argInfo.command :: argInfo.altCommands
+        |> List.fold (fun innerAcc arg ->
+          (arg.ToLower(), argInfo) :: innerAcc) acc)
       []
     |> Map.ofSeq
 
@@ -180,20 +184,20 @@ type Args private () =
 
   static member fullArgList = List.concat [ Args.connectionArgs; Args.generationArgs; Args.flagArgs; [Args.useConfig] ]
   static member argMap = Args.makeArgMap Args.fullArgList
-  
+
   static member helpArgs = [ "?"; "help"; "-h"; "-help"; "--help"; "/h"; "/help" ] |> Set.ofList
 
 
   // Usage
-  static member usageString = 
-    @"Usage: XrmContext.exe /url:http://<serverName>/<organizationName>/XRMServices/2011/Organization.svc /username:<username> /password:<password>"
-  
+  static member usageString =
+    @"Usage: XrmContext /url:http://<serverName>/<organizationName>/XRMServices/2011/Organization.svc /username:<username> /password:<password>"
+
 
   static member genConfig () =
-    let configmanager = ConfigurationManager.OpenExeConfiguration(ConfigurationUserLevel.None)
-    let config = configmanager.AppSettings.Settings
-    config.Add("url", "https://INSTANCE.crm4.dynamics.com/XRMServices/2011/Organization.svc")
-    config.Add("username","admin@INSTANCE.onmicrosoft.com")
-    config.Add("password", "pass@word1")
-    configmanager.Save(ConfigurationSaveMode.Modified)
-    printfn "Generated configuration file with dummy values. Change them to fit your environment."
+    let configContent = """{
+  "url": "https://INSTANCE.crm4.dynamics.com/XRMServices/2011/Organization.svc",
+  "username": "admin@INSTANCE.onmicrosoft.com",
+  "password": "pass@word1"
+}"""
+    File.WriteAllText("xrmcontext.json", configContent)
+    printfn "Generated configuration file 'xrmcontext.json' with dummy values. Change them to fit your environment."

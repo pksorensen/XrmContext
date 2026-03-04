@@ -1,20 +1,19 @@
-﻿module internal DG.XrmContext.CommandLineHelper
+module internal DG.XrmContext.CommandLineHelper
 
 open System
-open System.Configuration
 open System.Text.RegularExpressions
 
 
-let getArg args arg transformer = 
+let getArg args arg transformer =
   match Map.tryFind arg args with
   | Some value -> transformer value |> Some
   | None -> None
 
-let getListArg (args:Map<string,string>) arg transformer = 
+let getListArg (args:Map<string,string>) arg transformer =
   match Map.tryFind arg args with
   | None -> None
-  | Some value -> 
-    value.Split([|','|], StringSplitOptions.RemoveEmptyEntries) 
+  | Some value ->
+    value.Split([|','|], StringSplitOptions.RemoveEmptyEntries)
     |> Array.map (fun s -> s.Trim())
     |> Array.filter (fun s -> s.Length > 0)
     |> Array.map transformer
@@ -22,7 +21,7 @@ let getListArg (args:Map<string,string>) arg transformer =
     | arr when arr.Length > 0 -> Some arr
     | _ -> None
 
-let (|GetArgVal|_|) input = 
+let (|GetArgVal|_|) input =
   let m = Regex("^[/\-]?([^:=]+)((:|=)\"?(.*?)\"?)?$").Match(input)
   if m.Success then Some (m.Groups.[1].Value, m.Groups.[4].Value)
   else None
@@ -48,23 +47,28 @@ let rec parseCommandLineRec args argMap parsedArgs =
   | x :: xs  -> failwithf "Did not understand argument '%s'." x
 
 
-let parseConfigArgs argMap parsedArgs =
-  ConfigurationManager.AppSettings.AllKeys
-  |> Array.fold (fun args k -> 
-    handleArg argMap args k ConfigurationManager.AppSettings.[k]
+/// Parse config from environment variables (cross-platform replacement for ConfigurationManager)
+let parseEnvArgs argMap parsedArgs =
+  argMap
+  |> Map.fold (fun args _key (argInfo: ArgInfo) ->
+    // Check for env var with format XRMCONTEXT_<COMMAND> (uppercase)
+    let envKey = "XRMCONTEXT_" + argInfo.command.ToUpper()
+    match Environment.GetEnvironmentVariable(envKey) with
+    | null | "" -> args
+    | value -> Map.add argInfo.command value args
   ) parsedArgs
 
 
 /// Parses the given arguments against the expected arguments.
 let parseArgs argv argMap =
   let commandLineArgs = parseCommandLineRec argv argMap Map.empty
-  let specialArgs, executionArgs = 
-    commandLineArgs |> Map.partition (fun k v -> 
+  let specialArgs, executionArgs =
+    commandLineArgs |> Map.partition (fun k v ->
       Args.useConfigSet.Contains k || Args.flagArgMap.ContainsKey k)
 
-  let configArgs =  
+  let configArgs =
     match Map.isEmpty executionArgs || Map.containsKey "useconfig" commandLineArgs with
-    | true  -> parseConfigArgs argMap Map.empty
+    | true  -> parseEnvArgs argMap Map.empty
     | false -> Map.empty
 
   commandLineArgs |> Map.fold (fun acc k v -> Map.add k v acc) configArgs
@@ -77,31 +81,31 @@ let checkArgs expectedArgs parsedArgs =
 
   let missingArgs =
     expectedArgs
-    |> List.filter (fun a -> a.required) 
-    |> List.map (fun a -> 
+    |> List.filter (fun a -> a.required)
+    |> List.map (fun a ->
       (a.command, a |> argIsInMap parsedArgs))
     |> List.filter (snd >> not)
     |> List.map fst
 
   match missingArgs.Length = 0 with
-  | true -> parsedArgs 
-  | false -> 
-    failwithf "Missing required argument(s): %s" 
+  | true -> parsedArgs
+  | false ->
+    failwithf "Missing required argument(s): %s"
       (String.concat ", " missingArgs)
 
 
 /// Helper that prints all the possible arguments to console.
-let printArgumentHelp expectedArgs = 
+let printArgumentHelp expectedArgs =
   printfn "Available arguments:"
   expectedArgs |> List.iter
     (fun arg ->
       printfn "%12s - %s"
-        arg.command 
+        arg.command
         arg.description)
 
 let showDescription () =
-  printfn "[%s v.%s]" 
-    (Reflection.Assembly.GetExecutingAssembly().GetName().Name) 
+  printfn "[%s v.%s]"
+    (Reflection.Assembly.GetExecutingAssembly().GetName().Name)
     AssemblyVersionInformation.AssemblyVersion
   printfn ""
 

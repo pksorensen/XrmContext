@@ -1,16 +1,14 @@
-﻿module internal DG.XrmContext.CrmBaseHelper
+module internal DG.XrmContext.CrmBaseHelper
 
 open System
 open System.Threading.Tasks
 
 open Utility
 open Microsoft.Xrm.Sdk
-open Microsoft.Xrm.Sdk.Client
 open Microsoft.Xrm.Sdk.Messages
 open Microsoft.Xrm.Sdk.Query
 open Microsoft.Xrm.Sdk.Metadata
 open Microsoft.Crm.Sdk.Messages
-open Microsoft.IdentityModel.Clients.ActiveDirectory
 
 
 // Execute request
@@ -24,10 +22,10 @@ let retrieveVersion proxy =
   parseVersion resp.Version
 
 // Retrieve data
-let internal retrieveMultiple proxy logicalName (query:QueryExpression) = 
+let internal retrieveMultiple proxy logicalName (query:QueryExpression) =
   query.PageInfo <- PagingInfo()
 
-  let rec retrieveMultiple' 
+  let rec retrieveMultiple'
     (proxy:IOrganizationService) (query:QueryExpression) page cookie =
     seq {
         query.PageInfo.PageNumber <- page
@@ -42,7 +40,7 @@ let internal retrieveMultiple proxy logicalName (query:QueryExpression) =
   retrieveMultiple' proxy query 1 null
 
 // Get all entities
-let internal getEntities 
+let internal getEntities
   proxy (logicalName:string) (cols:string list) =
 
   let q = QueryExpression(logicalName)
@@ -52,10 +50,10 @@ let internal getEntities
   retrieveMultiple proxy logicalName q
 
 // Get all entities with a filter
-let internal getEntitiesFilter 
+let internal getEntitiesFilter
   proxy (logicalName:string)
   (cols:string list) (filter:Map<string,obj>) =
-    
+
   let f = FilterExpression()
   filter |> Map.iter(fun k v -> f.AddCondition(k, ConditionOperator.Equal, v))
 
@@ -63,7 +61,7 @@ let internal getEntitiesFilter
   if cols.Length = 0 then q.ColumnSet <- ColumnSet(true)
   else q.ColumnSet <- ColumnSet(Array.ofList cols)
   q.Criteria <- f
-    
+
   retrieveMultiple proxy logicalName q
 
 // Retrieve entity metadata for all entities
@@ -83,7 +81,7 @@ let getAllEntityMetadata (proxy:IOrganizationService) =
   resp.EntityMetadata
 
 // Make retrieve request
-let getEntityMetadataRequest lname = 
+let getEntityMetadataRequest lname =
   let request = RetrieveEntityRequest()
   request.LogicalName <- lname
   request.EntityFilters <- Microsoft.Xrm.Sdk.Metadata.EntityFilters.All
@@ -94,13 +92,13 @@ let getEntityMetadataRequest lname =
 let getEntityMetadata proxy lname =
   let resp = getEntityMetadataRequest lname |> getResponse<RetrieveEntityResponse> proxy
   resp.EntityMetadata
-    
+
 
 // Retrieve entity metadata with a bulk request
 let getEntityMetadataBulk proxy lnames =
   let request = ExecuteMultipleRequest()
   request.Requests <- OrganizationRequestCollection()
-  lnames 
+  lnames
   |> Array.map (getEntityMetadataRequest >> fun x -> x :> OrganizationRequest)
   |> request.Requests.AddRange
 
@@ -110,14 +108,14 @@ let getEntityMetadataBulk proxy lnames =
 
   let bulkResp = getResponse<ExecuteMultipleResponse> proxy request
   bulkResp.Responses
-  |> Seq.map (fun resp -> 
+  |> Seq.map (fun resp ->
     if isNull resp.Fault then (resp.Response :?> RetrieveEntityResponse).EntityMetadata
     else failwithf "Error while retrieving entity metadata: %s" resp.Fault.Message)
   |> Seq.toArray
 
 
 // Make a task of a function
-let makeAsyncTask  (f : unit->'a) = 
+let makeAsyncTask  (f : unit->'a) =
   async { return! Task<'a>.Factory.StartNew( new Func<'a>(f) ) |> Async.AwaitTask }
 
 
@@ -129,14 +127,14 @@ let getAllOptionSetMetadata proxy =
   let resp = getResponse<RetrieveAllOptionSetsResponse> proxy request
   resp.OptionSetMetadata
 
-    
+
 // Find relationship intersect entities
 let findRelationEntities allLogicalNames (metadata:EntityMetadata[]) =
   metadata
   |> Array.Parallel.map (fun md ->
-    md.ManyToManyRelationships 
-    |> Array.filter (fun m2m -> 
-      m2m.Entity1LogicalName = md.LogicalName && 
+    md.ManyToManyRelationships
+    |> Array.filter (fun m2m ->
+      m2m.Entity1LogicalName = md.LogicalName &&
       Set.contains m2m.Entity2LogicalName allLogicalNames &&
       not(Set.contains m2m.IntersectEntityName allLogicalNames))
     |> Array.map (fun m2m -> m2m.IntersectEntityName))
@@ -153,13 +151,13 @@ let getSpecificEntitiesAndDependentMetadata proxy logicalNames =
   let set = logicalNames |> Set.ofArray
   let needActivityParty =
     not (set.Contains "activityparty") &&
-    entities 
-    |> Array.exists (fun m -> 
-      m.Attributes 
-      |> Array.exists (fun a -> 
+    entities
+    |> Array.exists (fun m ->
+      m.Attributes
+      |> Array.exists (fun a ->
         a.AttributeType.GetValueOrDefault() = AttributeTypeCode.PartyList))
 
-  let additionalEntities = 
+  let additionalEntities =
     findRelationEntities set entities
     |> if needActivityParty then Array.append [|"activityparty"|] else id
     |> getMetadata
@@ -183,20 +181,20 @@ let getEntityLogicalNameFromId (proxy:IOrganizationService) metadataId =
 // Retrieves all the logical names of entities in a solution
 let retrieveSolutionEntities proxy solutionName =
   let solutionFilter = [("uniquename", solutionName)] |> Map.ofList
-  let solutions = 
-    getEntitiesFilter proxy "solution" 
+  let solutions =
+    getEntitiesFilter proxy "solution"
       ["solutionid"; "uniquename"] solutionFilter
-    
+
   solutions
   |> Seq.map (fun sol ->
-    let solutionComponentFilter = 
-      [ ("solutionid", sol.Attributes.["solutionid"]) 
+    let solutionComponentFilter =
+      [ ("solutionid", sol.Attributes.["solutionid"])
         ("componenttype", 1 :> obj) // 1 = Entity
       ] |> Map.ofList
 
-    getEntitiesFilter proxy "solutioncomponent" 
+    getEntitiesFilter proxy "solutioncomponent"
       ["solutionid"; "objectid"; "componenttype"] solutionComponentFilter
-    |> Seq.map (fun sc -> 
+    |> Seq.map (fun sc ->
       getEntityLogicalNameFromId proxy (sc.Attributes.["objectid"] :?> Guid))
   )
   |> Seq.concat
@@ -206,20 +204,19 @@ let proxyHelper xrmAuth () =
   let method = xrmAuth.method ?| ConnectionType.Proxy
   let username = xrmAuth.username ?| ""
   let password = xrmAuth.password ?| ""
-  let ap = xrmAuth.ap ?| AuthenticationProviderType.OnlineFederation
   let domain = xrmAuth.domain ?| ""
   let clientId = xrmAuth.clientId ?| ""
   let returnUrl = xrmAuth.returnUrl ?| ""
   let clientSecret = xrmAuth.clientSecret ?| ""
   let prompt = xrmAuth.prompt ?| PromptBehavior.Auto
 
-  let proxyInstance = 
+  let tenantId = xrmAuth.tenantId ?| ""
+
+  let proxyInstance =
     match method with
-    | Proxy ->
-      let manager = CrmAuth.getServiceManagement xrmAuth.url
-      let authToken = CrmAuth.authenticate manager ap username password domain
-      CrmAuth.getOrganizationServiceProxy manager authToken
+    | Proxy -> CrmAuth.getProxyConnection xrmAuth.url username password domain
     | OAuth -> CrmAuth.getCrmServiceClient username password xrmAuth.url clientId returnUrl prompt
     | ClientSecret -> CrmAuth.getCrmServiceClientClientSecret xrmAuth.url clientId clientSecret
     | ConnectionString -> CrmAuth.getCrmServiceClientConnectionString xrmAuth.connectionString
+    | DeviceCode -> CrmAuth.getCrmServiceClientDeviceCode xrmAuth.url clientId tenantId
   proxyInstance
